@@ -26,6 +26,7 @@ N_DOTS = 6                # flow dots per wire
 DOT_SPEED = 0.01          # fraction of wire length per frame at full current
 DT = 0.04                 # simulated seconds per frame (matches interval=40 ms)
 SNAPS = {"1 m": 1.0, "1 cm": 0.01, "1 mm": 0.001}
+CHUNK = 256               # size of the temporary arrays (to reduce memory usage)
 
 def splitwires(wire, seg_max):
     """Split a wire into straight pieces no longer than `seg_max`"""
@@ -66,7 +67,7 @@ def splitwires(wire, seg_max):
     return np.vstack(mids), np.vstack(dls)
     #Returns : mids (M, 2) piece midpoints, dls (M, 2) piece vectors dl (dl points along the current direction).
 
-def field_per_amp(px, py, h, mids, dls, chunk=256):
+def field_per_amp(px, py, h, mids, dls, chunk):
     """This is the part of the code doing the biot-savart law work!"""
     
     # Create three zero arrays, one per field component, each with one entry per grid point
@@ -88,7 +89,8 @@ def field_per_amp(px, py, h, mids, dls, chunk=256):
         # Current-direction components of each segment, shape (1, chunk) so they broadcast over grid points
         dx, dy = d[None, :, 0], d[None, :, 1]
 
-        # x-component of dl × R, which is dy·h, times the kernel. Sum over segments, add to the running total
+        # dl = (dx, dy, 0) and R = (rx, ry, h)
+        # x-component of dl × R, which is dy·h. Sum over segments, add to the running total
         Bx += (dy * h * inv_r3).sum(axis=1)
         # Notice this is just like the x-component, but the cross product dl × R results in -dx * h for y
         By += (-dx * h * inv_r3).sum(axis=1)
@@ -159,9 +161,9 @@ class WireSim:
                           valinit=init, **kw)
         self.s_I = slider(0.22, "Current (A)", 0.1, 10.0, 1.0)
         self.s_f = slider(0.18, "Frequency (Hz)", 0.1, 5.0, 0.5)
-        self.s_h = slider(0.14, "Probe height (m)", 0.001, 10.0, 0.5)
+        self.s_h = slider(0.14, "Probe Height (m)", 0.001, 10.0, 0.5)
         self.s_R = slider(0.10, "Axis Dimensions (m)", 0.05, 20.0, 5.0)
-        self.s_seg = slider(0.06, "Min segment (mm)", 1, 1000, 10, valstep=1)
+        self.s_seg = slider(0.06, "Min Segment (mm)", 1, 100, 10, valstep=1)
 
     def _connect_events(self):
         canvas = self.fig.canvas
@@ -274,7 +276,7 @@ class WireSim:
 
         if mids:
             B = field_per_amp(self.grid_x, self.grid_y, self.s_h.val,
-                              np.vstack(mids), np.vstack(dls))
+                              np.vstack(mids), np.vstack(dls), CHUNK)
         else:
             B = (np.zeros_like(self.grid_x),) * 3
         self.B = np.array(B).reshape(3, N_EVAL, N_EVAL)
@@ -314,7 +316,7 @@ class WireSim:
         if dynamic:
             length = (0.85 * frac) * 0.9 * cell    # 0.15 floor keeps direction visible
         else:
-            length = 0.2
+            length = cell
         inplane = np.maximum(np.hypot(Bx, By), 1e-30)
         self.quiver.set_UVC((Bx / inplane * length).ravel(),
                             (By / inplane * length).ravel())
@@ -350,6 +352,7 @@ class WireSim:
 
 if __name__ == "__main__":
     sim = WireSim()
-    sim.ani = FuncAnimation(sim.fig, sim.update, interval=int(DT * 1000),cache_frame_data=True)
+    sim.ani = FuncAnimation(sim.fig, sim.update, interval=int(DT * 1000),cache_frame_data=True, save_count=120)
     # On further testing do not enable blit as it creates too many bugs.
+    # cache frame data does wonders for the framerate instead
     plt.show()
