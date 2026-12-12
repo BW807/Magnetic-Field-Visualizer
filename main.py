@@ -312,9 +312,10 @@ class WireSim:
             frac = (mag - lo) / (hi - lo)
         frac = np.clip(frac, 0.0, 1.0)
 
-        cell = 2 * self.s_R.val / (N_EVAL - 1)
+        cell = 2 * self.s_R.val / (N_EVAL - 1) # grid spacing in metres
+
         if dynamic:
-            length = (0.85 * frac) * 0.9 * cell    # 0.15 floor keeps direction visible
+            length = (0.85 * frac) * 0.9 * cell
         else:
             length = cell
         inplane = np.maximum(np.hypot(Bx, By), 1e-30)
